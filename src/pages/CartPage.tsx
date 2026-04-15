@@ -12,26 +12,33 @@ import { createOrder } from '@/services/api';
 import { toast } from '@/hooks/use-toast';
 import { Link } from 'react-router-dom';
 
-/**
- * Cart page where students review their order and place it.
- * Shows cart items, allows quantity adjustment, and order submission.
- */
 const CartPage = () => {
   const navigate = useNavigate();
   const { items, getTotal, clearCart } = useCart();
+
   const [studentName, setStudentName] = useState('');
   const [pickupTime, setPickupTime] = useState('');
+  const [phone, setPhone] = useState(''); // ✅ ADDED
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
 
   const total = getTotal();
 
-  // Handle order submission
   const handlePlaceOrder = async () => {
     if (!studentName.trim()) {
       toast({
         title: 'Name required',
         description: 'Please enter your name to place the order',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // ✅ NEW VALIDATION
+    if (!phone.trim()) {
+      toast({
+        title: 'Phone required',
+        description: 'Please enter your phone number',
         variant: 'destructive',
       });
       return;
@@ -49,20 +56,18 @@ const CartPage = () => {
     setIsSubmitting(true);
 
     try {
-      // Build order payload
       const orderPayload = {
         student_name: studentName.trim(),
         pickup_time: pickupTime.trim() || undefined,
+        user_phone: "+91" + phone.trim(), // ✅ ADDED
         items: items.map((item) => ({
           item_id: item.id,
           quantity: item.quantity,
         })),
       };
 
-      // ✅ create order and get its id
       const order = await createOrder(orderPayload);
 
-      // ✅ save order id so Trackorder page can fetch status
       localStorage.setItem('lastOrderId', String(order.id));
 
       setOrderSuccess(true);
@@ -73,14 +78,12 @@ const CartPage = () => {
         description: 'Please collect your food and pay at the counter.',
       });
 
-      // ✅ redirect to Track Order page instead of menu
       setTimeout(() => {
         navigate('/student/track-order');
       }, 3000);
     } catch (error) {
       console.error('Order failed:', error);
 
-      // backend is real now – show proper error, don't fake success
       toast({
         title: 'Order failed',
         description: 'Something went wrong. Please try again.',
@@ -91,7 +94,6 @@ const CartPage = () => {
     }
   };
 
-  // Success state
   if (orderSuccess) {
     return (
       <div className="min-h-screen bg-background">
@@ -116,7 +118,6 @@ const CartPage = () => {
     );
   }
 
-  // Empty cart state
   if (items.length === 0) {
     return (
       <div className="min-h-screen bg-background">
@@ -149,7 +150,6 @@ const CartPage = () => {
       <Header />
 
       <main className="container mx-auto px-4 py-8">
-        {/* Page Header */}
         <div className="mb-8 flex items-center gap-4">
           <Link to="/menu">
             <Button variant="ghost" size="icon">
@@ -167,21 +167,20 @@ const CartPage = () => {
         </div>
 
         <div className="grid lg:grid-cols-3 gap-8">
-          {/* Cart Items */}
           <div className="lg:col-span-2 space-y-4">
             {items.map((item) => (
               <CartItemCard key={item.id} item={item} />
             ))}
           </div>
 
-          {/* Order Summary */}
           <div className="lg:col-span-1">
             <Card className="sticky top-24">
               <CardHeader>
                 <CardTitle>Order Summary</CardTitle>
               </CardHeader>
               <CardContent className="space-y-6">
-                {/* Order Info Form */}
+
+                {/* FORM */}
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="studentName">Your Name *</Label>
@@ -192,6 +191,18 @@ const CartPage = () => {
                       onChange={(e) => setStudentName(e.target.value)}
                     />
                   </div>
+
+                  {/* ✅ PHONE FIELD (UI SAME STYLE) */}
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone Number *</Label>
+                    <Input
+                      id="phone"
+                      placeholder="Enter your phone number"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+
                   <div className="space-y-2">
                     <Label htmlFor="pickupTime">
                       Pickup Time{' '}
@@ -206,7 +217,7 @@ const CartPage = () => {
                   </div>
                 </div>
 
-                {/* Total */}
+                {/* TOTAL */}
                 <div className="border-t border-border pt-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-muted-foreground">Subtotal</span>
@@ -220,7 +231,6 @@ const CartPage = () => {
                   </div>
                 </div>
 
-                {/* Place Order Button */}
                 <Button
                   variant="hero"
                   size="lg"

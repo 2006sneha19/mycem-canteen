@@ -1,7 +1,3 @@
-"""
-Smart Canteen Backend - FastAPI Application
-"""
-
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,8 +9,7 @@ from models import Order
 from fastapi.staticfiles import StaticFiles
 import os, uuid, shutil
 from fastapi import UploadFile, File
-
-
+from utils.sms import send_sms   # ✅ correct import
 
 
 # ============================================
@@ -22,7 +17,6 @@ from fastapi import UploadFile, File
 # ============================================
 
 def normalize_order_status():
-    """Convert existing DB statuses like 'Pending' -> 'pending'"""
     db = SessionLocal()
     orders = db.query(Order).all()
     for order in orders:
@@ -32,7 +26,6 @@ def normalize_order_status():
     db.close()
 
 
-# Create tables & normalize old data
 models.Base.metadata.create_all(bind=engine)
 normalize_order_status()
 print("✔ Order status normalized in DB")
@@ -49,7 +42,6 @@ app = FastAPI(
 )
 
 
-# Allow all origins for development
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -57,7 +49,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Serve uploaded images
+
 app.mount(
     "/images",
     StaticFiles(directory="images"),
@@ -72,24 +64,22 @@ app.mount(
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+
 @app.post("/upload-image/")
 async def upload_image(file: UploadFile = File(...)):
-    # allow only images
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image")
 
     os.makedirs("images", exist_ok=True)
 
-    # unique filename
     ext = os.path.splitext(file.filename)[1]
     filename = f"{uuid.uuid4().hex}{ext}"
     filepath = os.path.join("images", filename)
 
-    # save file
     with open(filepath, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    # we return a relative URL; frontend will turn it into full URL
     return {"url": f"/images/{filename}"}
 
 
@@ -99,7 +89,7 @@ async def upload_image(file: UploadFile = File(...)):
 
 @app.get("/menu/", response_model=List[schemas.MenuItem])
 def get_menu_items(
-    available_only: bool = Query(False, description="Filter only available items"),
+    available_only: bool = Query(False),
     db: Session = Depends(get_db)
 ):
     query = db.query(models.MenuItem)
@@ -151,11 +141,9 @@ def delete_menu_item(item_id: int, db: Session = Depends(get_db)):
 def get_orders(db: Session = Depends(get_db)):
     return db.query(models.Order).order_by(models.Order.id.desc()).all()
 
+
 @app.get("/orders/{order_id}", response_model=schemas.Order)
 def get_order(order_id: int, db: Session = Depends(get_db)):
-    """
-    Get a single order by ID (used by student Track Order page).
-    """
     order = db.query(models.Order).filter(models.Order.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -167,6 +155,7 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
     db_order = models.Order(
         student_name=order.student_name,
         pickup_time=order.pickup_time,
+        user_phone=order.user_phone,   # ✅ fixed
         status="pending"
     )
     db.add(db_order)
@@ -189,13 +178,20 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(db_order)
+
+    # ✅ ADMIN SMS
+    send_sms(
+        "+919632822906",   # 🔥 PUT YOUR REAL NUMBER
+        f"📢 New Order #{db_order.id} received from {db_order.student_name}"
+    )
+
     return db_order
 
 
 @app.put("/orders/{order_id}", response_model=schemas.Order)
 def update_order_status(
     order_id: int,
-    status: str = Query(..., description="pending, preparing, ready, completed"),
+    status: str = Query(...),
     db: Session = Depends(get_db)
 ):
     status = status.lower()
@@ -211,6 +207,14 @@ def update_order_status(
     db_order.status = status
     db.commit()
     db.refresh(db_order)
+
+    # ✅ USER SMS
+    if status == "completed":
+        send_sms(
+            db_order.user_phone,
+            f"✅ Your order #{db_order.id} is ready. Please collect."
+        )
+
     return db_order
 
 
@@ -231,7 +235,6 @@ def delete_order(order_id: int, db: Session = Depends(get_db)):
 
 @app.post("/seed/")
 def seed_database(db: Session = Depends(get_db)):
-
     if db.query(models.MenuItem).first():
         return {"message": "Database already seeded"}
 

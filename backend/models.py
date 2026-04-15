@@ -57,6 +57,7 @@ class Order(Base):
     id = Column(Integer, primary_key=True, index=True)
     student_name = Column(String(100), nullable=False)
     pickup_time = Column(String(50), nullable=True)
+    user_phone = Column(String)
     status = Column(String(20), default="pending")  # Pending, Completed, Collected
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
